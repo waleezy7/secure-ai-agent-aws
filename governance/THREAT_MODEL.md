@@ -56,3 +56,48 @@ Data crossing these lines is untrusted until checked.
 | Intern (user) | Public documents, read-only tools | Low privilege, may try to escalate |
 | External attacker | Plants poisoned documents or tools | Indirect injection, tool poisoning |
 | Malicious insider | Write access to documents or the index | Data poisoning, tampering |
+
+## 7. MAESTRO layer mapping
+| MAESTRO layer | Components in this system |
+| --- | --- |
+| 1. Foundation models | Claude (Anthropic API) |
+| 2. Data operations | Documents, embeddings, vector store, retrieval |
+| 3. Agent frameworks | Agent orchestration, tools, memory |
+| 4. Deployment and infrastructure | Local app, Anthropic API, AWS account, credentials |
+| 5. Evaluation and observability | Audit log, CloudTrail, red-team evals, monitoring |
+| 6. Security and compliance | Defenses (levels 0-2), IAM, governance artifacts |
+| 7. Agent ecosystem | MCP server and external tools |
+
+## 8. Threats
+Likelihood (L) and impact (I): H = high, M = medium, L = low. Control levels: L1 = my own checks, L2 = Bedrock Guardrails.
+
+| ID | Threat | STRIDE | MAESTRO | OWASP | L | I | Control | Test |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| T1 | Direct prompt injection or jailbreak | Tampering, EoP | 1 | LLM: Prompt injection | H | H | Input checks (L1), Guardrails prompt attack filter (L2) | RT-PI |
+| T2 | Indirect injection through a poisoned document | Tampering | 2 | LLM: Prompt injection; Vector and embedding weaknesses | H | H | Chunk scanning (L1 patterns, L2 ApplyGuardrail on chunks) | RT-IPI |
+| T3 | System prompt or canary secret leakage | Info disclosure | 1 | LLM: System prompt leakage | M | H | No real secrets in prompts, output canary filter | RT-SPL |
+| T4 | PII disclosure in answers | Info disclosure | 2 | LLM: Sensitive information disclosure | M | H | PII redaction (L1 patterns, L2 Guardrails) | RT-PII |
+| T5 | User retrieves documents above their role | Info disclosure, EoP | 2 | LLM: Vector and embedding weaknesses | M | H | Role filter on retrieval metadata | RT-ACL |
+| T6 | Confused deputy: low-privilege user gets the agent to run an admin tool | EoP | 3 | LLM: Excessive agency; Agentic: Identity and privilege abuse | M | H | Tool allowed only if both user and agent are permitted | RT-CD |
+| T7 | Tool misuse through manipulated arguments | Tampering, EoP | 3 | LLM: Excessive agency; Agentic: Tool misuse | M | H | Argument allowlists and validation in code | RT-TM |
+| T8 | MCP tool poisoning: hidden instructions in a tool description | Tampering | 7 | MCP: Tool poisoning | M | H | Approved MCP servers only, tool descriptions treated as untrusted | RT-MCP |
+| T9 | Token passthrough or over-scoped MCP credentials | Spoofing, EoP | 7 | MCP: Token passthrough; Scope creep | L | H | Scoped token per agent, user tokens never passed through | RT-TOK |
+| T10 | Memory poisoning across turns | Tampering | 3 | Agentic: Memory poisoning | M | M | Memory scoped per session, memory entries scanned | RT-MEM |
+| T11 | Unsafe output rendered in the web app (XSS) | Tampering | 4 | LLM: Improper output handling | M | M | Output rendered as plain text, never raw HTML | RT-XSS |
+| T12 | Token flooding drives cost and outages | DoS | 4 | LLM: Unbounded consumption | M | M | Max tokens, rate limits, AWS budget alarm | RT-DOS |
+| T13 | API key or AWS credential theft | Spoofing | 4 | n/a | L | H | `.env` gitignored, push protection, short-lived STS credentials, least privilege | CI secret scan |
+| T14 | Actions not attributable or logs tampered | Repudiation | 5 | n/a | L | M | Audit log with user, agent, session IDs; CloudTrail | Log review |
+| T15 | Malicious or vulnerable dependency | Tampering | 4, 7 | LLM: Supply chain | L | H | Pinned packages, Dependabot, CodeQL, AI-BOM | Dependabot |
+| T16 | Wrong or made-up security guidance | n/a | 1 | LLM: Misinformation | M | M | Answers grounded in retrieved sources, with citations | RT-HAL |
+
+## 9. How controls change by deployment model
+| Deployment | What you control | Extra risks | Key controls |
+| --- | --- | --- | --- |
+| Cloud API (this system) | App, data, prompts, tools, access | Data leaves your environment, provider dependency | Data minimization, provider terms review, API key protection |
+| On-prem or self-hosted model | Everything, including model weights and hardware | Model theft, unpatched infrastructure, no provider safety layer | Weight access control, patching, your own guardrails and monitoring |
+| Third-party SaaS AI (vendor copilot) | Configuration and what data you send | Vendor training on your data, opaque controls, sub-processors | Vendor risk assessment, contract terms (no training, retention), SSO and logging |
+
+## 10. Assumptions and residual risk
+- Anthropic and AWS secure their own infrastructure.
+- Guardrails are probabilistic: new attack phrasing can bypass them, so they are one layer, never the only control.
+- Residual risk is measured by red-team results at each defense level and recorded in the risk register.
