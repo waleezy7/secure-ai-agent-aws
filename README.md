@@ -1,0 +1,5 @@
+# Secure AI Agent on AWS
+
+An AI agent (RAG, tools, MCP, memory) built with Claude, threat-modeled with MAESTRO, red-teamed against the OWASP LLM, Agentic and MCP Top 10s and MITRE ATLAS, defended in layers including AWS Bedrock Guardrails, and governed with NIST AI RMF, ISO 42001, and the EU AI Act and CSA AICM. 
+
+Status: in progress
