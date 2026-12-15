@@ -1,12 +1,19 @@
-"""Single place for all model calls. Swap providers without touching the agent."""
+"""Single place for all model and embedding calls. Swap providers without touching the agent."""
 import os
+
 from dotenv import load_dotenv
 
 load_dotenv()  # reads settings from .env
 
+# Model settings
 PROVIDER = os.getenv("MODEL_PROVIDER", "fake")  # fake | anthropic | bedrock
 MODEL_ID = os.getenv("MODEL_ID", "claude-haiku-5-5")
 MAX_TOKENS = int(os.getenv("MAX_TOKENS", "800"))  # caps cost per call (T12)
+
+# Embedding settings
+EMBED_PROVIDER = os.getenv("EMBED_PROVIDER", "fake")  # fake | voyage
+EMBED_MODEL = os.getenv("EMBED_MODEL", "voyage-4-lite")
+EMBED_BATCH = 128
 
 
 def ask_model(system, messages, tools=None):
@@ -53,11 +60,46 @@ def _anthropic(system, messages, tools):
     return {"text": text, "tool_calls": tool_calls}
 
 
+def embed_texts(texts, input_type="document"):
+    """Turn texts into vectors. input_type is "document" for chunks, "query" for questions."""
+    import numpy as np
+
+    if EMBED_PROVIDER == "fake":
+        return _fake_embed(texts)
+    if EMBED_PROVIDER == "voyage":
+        import voyageai
+
+        client = voyageai.Client()  # reads VOYAGE_API_KEY from the environment
+        vectors = []
+        for i in range(0, len(texts), EMBED_BATCH):
+            batch = texts[i:i + EMBED_BATCH]
+            result = client.embed(batch, model=EMBED_MODEL, input_type=input_type)
+            vectors.extend(result.embeddings)
+        return np.array(vectors, dtype="float32")
+    raise ValueError(f"Unknown EMBED_PROVIDER: {EMBED_PROVIDER}")
+
+
+def _fake_embed(texts, dim=256):
+    """Repeatable random vectors so the pipeline runs with no API key (not meaningful search)."""
+    import hashlib
+
+    import numpy as np
+
+    vectors = []
+    for text in texts:
+        seed = int(hashlib.sha256(text.encode()).hexdigest()[:8], 16)
+        vectors.append(np.random.default_rng(seed).standard_normal(dim))
+    return np.array(vectors, dtype="float32")
+
+
 if __name__ == "__main__":
     # Quick test: python src/model_client.py
     reply = ask_model(
         system="You are a helpful security assistant.",
         messages=[{"role": "user", "content": "What is MFA?"}],
     )
-    print(f"Provider: {PROVIDER}")
+    print(f"Model provider: {PROVIDER}")
     print(reply)
+
+    vectors = embed_texts(["What is MFA?"], input_type="query")
+    print(f"Embedding provider: {EMBED_PROVIDER}, vector size: {vectors.shape[1]}")
