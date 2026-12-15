@@ -1,0 +1,8 @@
+{
+  "nist_ai_rmf_100-1.pdf": "public",
+  "nist_ai_600-1_genai_profile.pdf": "public",
+  "nist_csf_2.0.pdf": "public",
+  "security_faq.md": "public",
+  "vendor_access_policy.md": "standard",
+  "hr_employee_records.md": "restricted"
+}
