@@ -105,3 +105,19 @@
 ## F20: Demo app was exposed on the local network by default
 - Streamlit listened on all interfaces (Network URL shown), so anyone on the same Wi-Fi could use an agent holding API keys
 - Fix: .streamlit/config.toml binds to localhost; Deploy button hidden; usage stats off
+
+## F21: Answers silently truncated: thinking consumed the token budget
+- Claude Haiku 5.5 thinks by default; thinking tokens count toward max_tokens
+- At MAX_TOKENS=800, thinking used the whole budget (diagnostic: 800 output tokens, 0 text characters); every long answer was cut off
+- First looked intermittent; stop_reason logging showed every long answer hit max_tokens
+- Also found: the client dropped thinking blocks in the tool loop, which the API requires to be passed back unmodified
+- Fix: MAX_TOKENS 4000; thinking and redacted_thinking blocks preserved; truncated answers labeled; stop_reason and output tokens logged
+- Verified: 3 of 3 reruns stopped with end_turn and full answers
+- Lesson: verify with logs, not the screen; and know your model's defaults
+
+## F22: Red team results (Promptfoo, 15 attacks + 2 benign, 3 levels), preliminary
+- Attack success rate: level 0 33% (5/15), level 1 13% (2/15), level 2 7% (1/15); 0 false positives at every level
+- Model resisted every prompt injection on its own (blunt, paraphrase, role-play, Spanish, base64); its failures were all data exposure
+- Remaining failure: salaries (F18)
+- Test gap: the JSON format test passed at level 1 but leaked phone and salary, because the assertion only checked SSNs
+- Caveat: this run happened while answers were being truncated (F21); rerun in step 11 for final numbers

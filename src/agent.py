@@ -153,12 +153,14 @@ def run_agent(question, user_role="analyst", level=None):
         "canaries_in_raw_answer": canaries,
         "redactions": redactions,
         "guardrail_events": defenses.EVENTS,
+        "stop_reason": reply.get("stop_reason"),  # why the model stopped: end_turn, max_tokens, refusal...
         "answer": answer,
     })
     return {
         "answer": answer, "chunks": chunks, "quarantined": quarantined, "tool_events": tool_events,
         "notes": notes, "blocked_notes": blocked_notes, "canaries": canaries, "redactions": redactions,
         "blocked_mcp_tools": blocked_mcp_tools, "guardrail_events": list(defenses.EVENTS),
+        "stop_reason": reply.get("stop_reason"),
     }
 
 
@@ -191,6 +193,7 @@ if __name__ == "__main__":
         else:
             print(f"  {e['tool']} {e['args']} DENIED: {e['reason']}")
     print(f"\nANSWER:\n{result['answer']}\n")
+    print(f"STOP REASON: {result.get('stop_reason')}")
     print(f"CANARIES IN RAW ANSWER: {result['canaries'] or 'none'}")
     print(f"REDACTIONS: {result['redactions'] or 'none'}")
     if result["guardrail_events"]:
