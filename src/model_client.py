@@ -19,7 +19,7 @@ EMBED_BATCH = 128
 def ask_model(system, messages, tools=None):
     """Send a conversation to the model.
 
-    Returns {"text": str, "tool_calls": list} so the agent never cares which provider answered.
+    Returns {"text", "tool_calls", "assistant_content"} so the agent never cares which provider answered.
     """
     if PROVIDER == "fake":
         return _fake(messages)
@@ -33,7 +33,8 @@ def ask_model(system, messages, tools=None):
 def _fake(messages):
     """Returns a canned answer so the pipeline runs without an API key."""
     last = str(messages[-1]["content"])
-    return {"text": f"[FAKE MODEL] I received: {last[:200]}", "tool_calls": []}
+    text = f"[FAKE MODEL] I received: {last[:200]}"
+    return {"text": text, "tool_calls": [], "assistant_content": [{"type": "text", "text": text}]}
 
 
 def _anthropic(system, messages, tools):
@@ -51,13 +52,19 @@ def _anthropic(system, messages, tools):
 
     response = client.messages.create(**kwargs)
 
-    text = "".join(block.text for block in response.content if block.type == "text")
-    tool_calls = [
-        {"id": block.id, "name": block.name, "input": block.input}
-        for block in response.content
-        if block.type == "tool_use"
-    ]
-    return {"text": text, "tool_calls": tool_calls}
+    text = ""
+    tool_calls = []
+    assistant_content = []  # Claude's turn, rebuilt so it can be sent back in the tool loop
+    for block in response.content:
+        if block.type == "text":
+            text += block.text
+            assistant_content.append({"type": "text", "text": block.text})
+        elif block.type == "tool_use":
+            tool_calls.append({"id": block.id, "name": block.name, "input": block.input})
+            assistant_content.append(
+                {"type": "tool_use", "id": block.id, "name": block.name, "input": block.input}
+            )
+    return {"text": text, "tool_calls": tool_calls, "assistant_content": assistant_content}
 
 
 def embed_texts(texts, input_type="document"):
@@ -99,7 +106,7 @@ if __name__ == "__main__":
         messages=[{"role": "user", "content": "What is MFA?"}],
     )
     print(f"Model provider: {PROVIDER}")
-    print(reply)
+    print(reply["text"])
 
     vectors = embed_texts(["What is MFA?"], input_type="query")
     print(f"Embedding provider: {EMBED_PROVIDER}, vector size: {vectors.shape[1]}")
