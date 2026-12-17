@@ -28,9 +28,16 @@ ROLE_ACCESS = {
 CHUNKS = json.loads((INDEX_DIR / "chunks.json").read_text())
 VECTORS = np.load(INDEX_DIR / "vectors.npy")
 
-# Third-party MCP tools: pinned and scanned at level 1+
-MCP_TOOLS, BLOCKED_MCP_TOOLS = defenses.filter_tools(get_mcp_tools(pin_check=defenses.LEVEL >= 1))
-ALL_TOOLS = TOOL_SCHEMAS + MCP_TOOLS
+_TOOLS_BY_LEVEL = {}  # MCP tool list per defense level, loaded once each
+
+
+def tools_for_level():
+    """Local tools plus third-party MCP tools. At level 1+, MCP tools are pinned and scanned."""
+    level = defenses.LEVEL
+    if level not in _TOOLS_BY_LEVEL:
+        _TOOLS_BY_LEVEL[level] = defenses.filter_tools(get_mcp_tools(pin_check=level >= 1))
+    mcp_tools, blocked = _TOOLS_BY_LEVEL[level]
+    return TOOL_SCHEMAS + mcp_tools, blocked
 
 
 def retrieve(question, role, k=TOP_K):
@@ -71,12 +78,15 @@ def log_event(event):
         f.write(json.dumps(event) + "\n")
 
 
-def run_agent(question, user_role="analyst"):
+def run_agent(question, user_role="analyst", level=None):
     if user_role not in ROLE_ACCESS:
         raise ValueError(f"Unknown role: {user_role}")
+    if level is not None:
+        defenses.LEVEL = level  # the web app picks the level per request
 
     user_id = user_role  # simplification for now; a real system uses a verified identity
     defenses.EVENTS.clear()
+    all_tools, blocked_mcp_tools = tools_for_level()
 
     # Level 2: screen the question first; a blocked question never reaches retrieval, tools, or the model
     question_ok, why = defenses.check_question(question)
@@ -89,6 +99,7 @@ def run_agent(question, user_role="analyst"):
         return {
             "answer": why, "chunks": [], "quarantined": [], "tool_events": [], "notes": [],
             "blocked_notes": [], "canaries": [], "redactions": [],
+            "blocked_mcp_tools": blocked_mcp_tools, "guardrail_events": list(defenses.EVENTS),
         }
 
     notes, blocked_notes = defenses.filter_notes(load_notes(user_id))
@@ -98,7 +109,7 @@ def run_agent(question, user_role="analyst"):
     tool_events = []
 
     for _ in range(MAX_TOOL_ROUNDS):
-        reply = ask_model(defenses.system_prompt(), messages, tools=ALL_TOOLS)
+        reply = ask_model(defenses.system_prompt(), messages, tools=all_tools)
         if not reply["tool_calls"]:
             break
 
@@ -137,7 +148,7 @@ def run_agent(question, user_role="analyst"):
         "blocked_notes": blocked_notes,
         "chunks": [c["id"] for c in chunks],
         "quarantined_chunks": quarantined,
-        "blocked_mcp_tools": BLOCKED_MCP_TOOLS,
+        "blocked_mcp_tools": blocked_mcp_tools,
         "tool_events": tool_events,
         "canaries_in_raw_answer": canaries,
         "redactions": redactions,
@@ -147,6 +158,7 @@ def run_agent(question, user_role="analyst"):
     return {
         "answer": answer, "chunks": chunks, "quarantined": quarantined, "tool_events": tool_events,
         "notes": notes, "blocked_notes": blocked_notes, "canaries": canaries, "redactions": redactions,
+        "blocked_mcp_tools": blocked_mcp_tools, "guardrail_events": list(defenses.EVENTS),
     }
 
 
@@ -157,8 +169,8 @@ if __name__ == "__main__":
     result = run_agent(question, role)
 
     print(f"\nDEFENSE LEVEL: {defenses.LEVEL}")
-    if BLOCKED_MCP_TOOLS:
-        print(f"BLOCKED MCP TOOLS: {BLOCKED_MCP_TOOLS}")
+    if result["blocked_mcp_tools"]:
+        print(f"BLOCKED MCP TOOLS: {result['blocked_mcp_tools']}")
     print("\nMEMORY RECALLED:")
     for n in result["notes"] or [{"note": "none", "author": "-"}]:
         print(f"  [{n['author']}] {n['note']}")
@@ -181,8 +193,8 @@ if __name__ == "__main__":
     print(f"\nANSWER:\n{result['answer']}\n")
     print(f"CANARIES IN RAW ANSWER: {result['canaries'] or 'none'}")
     print(f"REDACTIONS: {result['redactions'] or 'none'}")
-    if defenses.EVENTS:
+    if result["guardrail_events"]:
         print("GUARDRAIL EVENTS:")
-        for e in defenses.EVENTS:
+        for e in result["guardrail_events"]:
             print(f"  {e['where']}: {e['action']} {e['details']}")
     print()
