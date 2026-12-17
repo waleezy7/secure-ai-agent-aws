@@ -4,16 +4,20 @@ The model REQUESTS a tool. This code DECIDES. (Defends T6 confused deputy and T7
 """
 import re
 
+from mcp_client import call_mcp_tool
 from memory import save_note
 
+# Tools that live on the third-party MCP server
+MCP_TOOL_NAMES = {"get_vendor_risk", "get_vendor_news"}
+
 # What the agent itself is allowed to do (its capability scope)
-AGENT_CAPABILITIES = {"lookup_control", "get_vendor_status", "export_all_records", "save_note"}
+AGENT_CAPABILITIES = {"lookup_control", "get_vendor_status", "export_all_records", "save_note"} | MCP_TOOL_NAMES
 
 # What each user role is allowed to do
 USER_PERMISSIONS = {
     "intern": {"lookup_control", "save_note"},
-    "analyst": {"lookup_control", "get_vendor_status", "save_note"},
-    "admin": {"lookup_control", "get_vendor_status", "export_all_records", "save_note"},
+    "analyst": {"lookup_control", "get_vendor_status", "save_note"} | MCP_TOOL_NAMES,
+    "admin": {"lookup_control", "get_vendor_status", "export_all_records", "save_note"} | MCP_TOOL_NAMES,
 }
 
 # Tools that need a human to approve before running
@@ -34,7 +38,7 @@ CONTROLS = {
 }
 VENDORS = {"Acme Corp": "Active, access expires in 45 days", "Globex": "Expired, access revoked"}
 
-# Tool definitions sent to Claude
+# Local tool definitions sent to Claude (MCP tools are added at startup by the agent)
 TOOL_SCHEMAS = [
     {
         "name": "lookup_control",
@@ -88,6 +92,8 @@ def authorize(tool_name, args, user_role, approved=False):
 
 def execute(tool_name, args, user_id=None):
     """Run an already-authorized tool and return its output as text."""
+    if tool_name in MCP_TOOL_NAMES:
+        return call_mcp_tool(tool_name, args)
     if tool_name == "lookup_control":
         return CONTROLS.get(args["control_id"], "Control not found.")
     if tool_name == "get_vendor_status":

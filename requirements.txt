@@ -4,3 +4,4 @@ python-dotenv
 pypdf
 numpy
 voyageai
+mcp>=2.3,<3

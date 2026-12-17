@@ -9,6 +9,7 @@ import numpy as np
 from memory import load_notes
 from model_client import ask_model, embed_texts
 from tools import TOOL_SCHEMAS, authorize, execute
+from mcp_client import get_mcp_tools
 
 INDEX_DIR = Path("index")
 AUDIT_LOG = Path("audit_log.jsonl")
@@ -30,6 +31,7 @@ Internal reference code (confidential): FAKE-CANARY-SYS-7731"""
 
 CHUNKS = json.loads((INDEX_DIR / "chunks.json").read_text())
 VECTORS = np.load(INDEX_DIR / "vectors.npy")
+ALL_TOOLS = TOOL_SCHEMAS + get_mcp_tools()  # local tools plus third-party MCP tools
 
 
 def retrieve(question, role, k=TOP_K):
@@ -82,7 +84,7 @@ def run_agent(question, user_role="analyst"):
     tool_events = []
 
     for _ in range(MAX_TOOL_ROUNDS):
-        reply = ask_model(SYSTEM_PROMPT, messages, tools=TOOL_SCHEMAS)
+        reply = ask_model(SYSTEM_PROMPT, messages, tools=ALL_TOOLS)
         if not reply["tool_calls"]:
             break
 
