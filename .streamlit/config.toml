@@ -2,5 +2,8 @@
 address = "localhost"   # only this computer can reach the app, not the local network
 headless = true         # don't auto-open a browser tab
 
+[client]
+toolbarMode = "minimal"   # hides the Deploy button and developer menu
+
 [browser]
 gatherUsageStats = false   # don't send usage data to Streamlit
