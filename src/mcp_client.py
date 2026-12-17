@@ -43,9 +43,10 @@ def _fingerprint(tool):
     return hashlib.sha256(data.encode()).hexdigest()
 
 
-def get_mcp_tools():
+def get_mcp_tools(pin_check=None):
     """Return MCP tools in Claude's tool format. With pin check on, drop tools that changed since approval."""
-    pin_check = os.getenv("MCP_PIN_CHECK", "off") == "on"
+    if pin_check is None:
+        pin_check = os.getenv("MCP_PIN_CHECK", "off") == "on"
     pins = json.loads(PINS_FILE.read_text()) if PINS_FILE.exists() else {}
     schemas = []
     for tool in asyncio.run(_list_tools()):

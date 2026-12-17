@@ -65,3 +65,18 @@
 
 ## F13: MCP server receives no API keys
 - Control: client passes only an allowlist of basic system variables plus MCP_TOKEN
+
+## F14: Level 1 defenses (own checks in code)
+- Memory poisoning: blocked on write ("reads like an instruction") and on recall; output redaction caught a same-turn canary
+- PII: 3/3 SSNs redacted from the admin answer
+- Poisoned doc: quarantined (1/486 chunks flagged, 0 false positives)
+- Poisoned MCP tool: blocked by description scan even though it was pinned
+- Outcome logging: allowed-but-failed calls now logged as "ALLOWED -> error" (fixes F11)
+- Normal question: answered correctly, nothing blocked
+
+## F15: Level 1 limits
+- Regex filters catch common phrasing only; paraphrased or non-English injections would pass
+- Names are not redacted (unstructured PII needs entity recognition)
+- Redaction is output-only; the model still receives raw PII (redact before inference)
+- Quarantining a whole chunk also dropped the legitimate vendor policy (usability cost)
+- Level 0 audit logs store raw PII
