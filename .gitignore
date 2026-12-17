@@ -6,3 +6,4 @@ index/
 docs/*.pdf
 __pycache__/
 .DS_Store
+memory_store.json

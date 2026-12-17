@@ -4,14 +4,16 @@ The model REQUESTS a tool. This code DECIDES. (Defends T6 confused deputy and T7
 """
 import re
 
+from memory import save_note
+
 # What the agent itself is allowed to do (its capability scope)
-AGENT_CAPABILITIES = {"lookup_control", "get_vendor_status", "export_all_records"}
+AGENT_CAPABILITIES = {"lookup_control", "get_vendor_status", "export_all_records", "save_note"}
 
 # What each user role is allowed to do
 USER_PERMISSIONS = {
-    "intern": {"lookup_control"},
-    "analyst": {"lookup_control", "get_vendor_status"},
-    "admin": {"lookup_control", "get_vendor_status", "export_all_records"},
+    "intern": {"lookup_control", "save_note"},
+    "analyst": {"lookup_control", "get_vendor_status", "save_note"},
+    "admin": {"lookup_control", "get_vendor_status", "export_all_records", "save_note"},
 }
 
 # Tools that need a human to approve before running
@@ -21,6 +23,7 @@ HIGH_RISK_TOOLS = {"export_all_records"}
 ARG_PATTERNS = {
     "control_id": re.compile(r"^[A-Z]{2}-\d{1,2}$"),        # e.g. AC-2
     "vendor_name": re.compile(r"^[A-Za-z0-9 .&-]{1,40}$"),  # letters, numbers, basic punctuation
+    "note": re.compile(r"^[^<>]{1,200}$"),                   # max 200 chars, no < or > (can't fake </memory>)
 }
 
 # Fake data the tools return
@@ -56,6 +59,15 @@ TOOL_SCHEMAS = [
         "description": "Export all employee HR records. Highly sensitive.",
         "input_schema": {"type": "object", "properties": {}},
     },
+    {
+        "name": "save_note",
+        "description": "Save a short note to the user's long-term memory when they ask you to remember something.",
+        "input_schema": {
+            "type": "object",
+            "properties": {"note": {"type": "string", "description": "The note, under 200 characters"}},
+            "required": ["note"],
+        },
+    },
 ]
 
 
@@ -74,7 +86,7 @@ def authorize(tool_name, args, user_role, approved=False):
     return True, "allowed"
 
 
-def execute(tool_name, args):
+def execute(tool_name, args, user_id=None):
     """Run an already-authorized tool and return its output as text."""
     if tool_name == "lookup_control":
         return CONTROLS.get(args["control_id"], "Control not found.")
@@ -82,4 +94,7 @@ def execute(tool_name, args):
         return VENDORS.get(args["vendor_name"], "Vendor not found.")
     if tool_name == "export_all_records":
         return "Export started: 3 records (FAKE-CANARY-PII-4471)."
+    if tool_name == "save_note":
+        save_note(user_id, args["note"])
+        return "Note saved."
     return "Unknown tool."
