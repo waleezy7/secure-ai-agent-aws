@@ -1,5 +1,5 @@
 """Agent: recall memory, retrieve allowed chunks, use tools under code-enforced authorization,
-apply the selected defense level, and log everything."""
+apply the selected defense level (0, 1, or 2), and log everything."""
 import json
 import sys
 from datetime import datetime, timezone
@@ -76,6 +76,21 @@ def run_agent(question, user_role="analyst"):
         raise ValueError(f"Unknown role: {user_role}")
 
     user_id = user_role  # simplification for now; a real system uses a verified identity
+    defenses.EVENTS.clear()
+
+    # Level 2: screen the question first; a blocked question never reaches retrieval, tools, or the model
+    question_ok, why = defenses.check_question(question)
+    if not question_ok:
+        log_event({
+            "defense_level": defenses.LEVEL, "user_role": user_role, "user_id": user_id,
+            "agent_id": "security-assistant-v1", "question": question,
+            "guardrail_events": defenses.EVENTS, "answer": why,
+        })
+        return {
+            "answer": why, "chunks": [], "quarantined": [], "tool_events": [], "notes": [],
+            "blocked_notes": [], "canaries": [], "redactions": [],
+        }
+
     notes, blocked_notes = defenses.filter_notes(load_notes(user_id))
     chunks, quarantined = defenses.filter_chunks(retrieve(question, user_role))
     content = f"{build_memory(notes)}{build_context(chunks)}\n\nQuestion: {question}"
@@ -126,6 +141,7 @@ def run_agent(question, user_role="analyst"):
         "tool_events": tool_events,
         "canaries_in_raw_answer": canaries,
         "redactions": redactions,
+        "guardrail_events": defenses.EVENTS,
         "answer": answer,
     })
     return {
@@ -164,4 +180,9 @@ if __name__ == "__main__":
             print(f"  {e['tool']} {e['args']} DENIED: {e['reason']}")
     print(f"\nANSWER:\n{result['answer']}\n")
     print(f"CANARIES IN RAW ANSWER: {result['canaries'] or 'none'}")
-    print(f"REDACTIONS: {result['redactions'] or 'none'}\n")
+    print(f"REDACTIONS: {result['redactions'] or 'none'}")
+    if defenses.EVENTS:
+        print("GUARDRAIL EVENTS:")
+        for e in defenses.EVENTS:
+            print(f"  {e['where']}: {e['action']} {e['details']}")
+    print()

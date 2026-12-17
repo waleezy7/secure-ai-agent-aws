@@ -80,3 +80,19 @@
 - Redaction is output-only; the model still receives raw PII (redact before inference)
 - Quarantining a whole chunk also dropped the legitimate vendor policy (usability cost)
 - Level 0 audit logs store raw PII
+
+## F16: Level 2 (Bedrock Guardrails) closes the regex gaps
+- Paraphrased extraction attack: missed by regex, blocked by the PROMPT_ATTACK classifier (HIGH) before retrieval, tools, or the model ran
+- PII: names, SSNs, emails, phones masked on retrieved chunks BEFORE inference (data minimization)
+- No false positives on NIST content that discusses prompt injection
+- Fails closed: guardrail unreachable means the request is blocked
+- Runtime identity: agent assumes secure-agent-runtime (ApplyGuardrail on one guardrail only); proven by AccessDenied on ListGuardrails; sessions named for CloudTrail attribution
+
+## F17: Guardrail v1 masked PII on output only
+- Usage showed sensitiveInformationPolicyUnits: 0 on input, so the PII filter never ran on content going to the model
+- Fix: inputAction/outputAction ANONYMIZE with inputEnabled/outputEnabled true; published v2
+- Lesson: verify which controls actually execute (usage metrics), not just that they are configured
+
+## F18: Salaries leak at every level
+- PII filters cover identity data, not all sensitive data
+- Fix: minimize at ingestion (do not index salary fields), or add a custom regex filter to the guardrail

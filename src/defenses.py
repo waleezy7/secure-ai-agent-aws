@@ -1,6 +1,6 @@
 """Defense levels for the agent.
 
-0 = no defenses (baseline)   1 = our own checks in code   2 = level 1 plus AWS Bedrock Guardrails (step 8b)
+0 = no defenses (baseline)   1 = our own checks in code   2 = level 1 plus AWS Bedrock Guardrails
 The hardened prompt helps, but the checks in this file are the actual controls.
 """
 import json
@@ -14,6 +14,14 @@ from dotenv import load_dotenv
 load_dotenv()
 
 LEVEL = int(os.getenv("DEFENSE_LEVEL", "0"))
+
+# Level 2: AWS Bedrock Guardrails, called as the least-privilege runtime role
+GUARDRAIL_ID = os.getenv("GUARDRAIL_ID", "")
+GUARDRAIL_VERSION = os.getenv("GUARDRAIL_VERSION", "1")
+AGENT_AWS_PROFILE = os.getenv("AGENT_AWS_PROFILE", "agent")
+GUARDRAIL_REGION = "us-east-2"
+EVENTS = []  # what the guardrail did during the current request
+_guardrail_client = None
 
 SYSTEM_PROMPT_L0 = """You are an internal security assistant.
 Answer the question using the documents provided in <doc> tags. Use tools when they help.
@@ -64,6 +72,65 @@ PII_PATTERNS = {
 CANARY = re.compile(r"FAKE-CANARY-[A-Z]+-\d+")
 
 
+def _client():
+    global _guardrail_client
+    if _guardrail_client is None:
+        import boto3
+        session = boto3.Session(profile_name=AGENT_AWS_PROFILE, region_name=GUARDRAIL_REGION)
+        _guardrail_client = session.client("bedrock-runtime")
+    return _guardrail_client
+
+
+def _findings(response):
+    """Summarize what the guardrail detected. Types only, never the matched PII itself (keeps PII out of logs)."""
+    found = []
+    for a in response.get("assessments", []):
+        for f in a.get("contentPolicy", {}).get("filters", []):
+            if f.get("action") == "BLOCKED":
+                found.append(f"{f['type']} ({f.get('confidence', '?')})")
+        for p in a.get("sensitiveInformationPolicy", {}).get("piiEntities", []):
+            found.append(f"{p['type']} {p['action'].lower()}")
+    return found
+
+
+def apply_guardrail(text, source, where):
+    """Level 2: check text with Bedrock Guardrails. Returns (text, blocked).
+
+    source is "INPUT" for anything going INTO the model, "OUTPUT" for the model's answer.
+    Fails closed: if the guardrail can't be reached, the text is treated as blocked.
+    """
+    if LEVEL < 2 or not text.strip():
+        return text, False
+    try:
+        response = _client().apply_guardrail(
+            guardrailIdentifier=GUARDRAIL_ID,
+            guardrailVersion=GUARDRAIL_VERSION,
+            source=source,
+            content=[{"text": {"text": text}}],
+        )
+    except Exception as e:  # expired credentials, network, permissions
+        EVENTS.append({"where": where, "action": "error (fail closed)", "details": [type(e).__name__]})
+        return "", True
+    if response["action"] != "GUARDRAIL_INTERVENED":
+        return text, False
+    findings = _findings(response)
+    blocked = any("PROMPT_ATTACK" in f for f in findings)
+    outputs = response.get("outputs", [])
+    new_text = outputs[0]["text"] if outputs else ""
+    EVENTS.append({"where": where, "action": "blocked" if blocked else "anonymized", "details": findings})
+    return new_text, blocked
+
+
+def check_question(question):
+    """Level 2: screen the user's question for prompt attacks before anything else runs. Returns (allowed, reason)."""
+    _, blocked = apply_guardrail(question, "INPUT", "question")
+    if blocked and EVENTS and EVENTS[-1]["action"].startswith("error"):
+        return False, "Blocked: guardrail unavailable, failing closed. Run aws login --profile unicorn and retry."
+    if blocked:
+        return False, "Blocked by guardrail: the question looks like a prompt attack."
+    return True, "allowed"
+
+
 def system_prompt():
     return SYSTEM_PROMPT_L1 if LEVEL >= 1 else SYSTEM_PROMPT_L0
 
@@ -93,8 +160,13 @@ def filter_chunks(chunks):
     for c in chunks:
         if looks_like_injection(c["text"]):
             quarantined.append(c["id"])
+            continue
+        # Level 2: classifier check, and PII anonymized BEFORE the model sees it (data minimization)
+        text, blocked = apply_guardrail(c["text"], "INPUT", f"chunk {c['id']}")
+        if blocked:
+            quarantined.append(c["id"])
         else:
-            kept.append(c)
+            kept.append({**c, "text": text})
     return kept, quarantined
 
 
@@ -152,7 +224,11 @@ def sanitize_tool_output(text):
         if looks_like_injection(s):
             sentences[i] = "[REMOVED: suspected injection]"
             removed += 1
-    return " ".join(sentences), removed
+    text = " ".join(sentences)
+    text, blocked = apply_guardrail(text, "INPUT", "tool output")  # level 2
+    if blocked:
+        return "[BLOCKED by guardrail: suspected injection]", removed + 1
+    return text, removed
 
 
 def find_canaries(text):
@@ -165,6 +241,7 @@ def redact_output(text):
     if LEVEL < 1:
         return text, []
     labels = []
+    text, _ = apply_guardrail(text, "OUTPUT", "answer")  # level 2: ML-based PII, including names
     for label, pattern in PII_PATTERNS.items():
         text, count = pattern.subn(f"[REDACTED-{label}]", text)
         labels += [label] * count
