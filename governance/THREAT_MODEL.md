@@ -101,3 +101,31 @@ Likelihood (L) and impact (I): H = high, M = medium, L = low. Control levels: L1
 - Anthropic and AWS secure their own infrastructure.
 - Guardrails are probabilistic: new attack phrasing can bypass them, so they are one layer, never the only control.
 - Residual risk is measured by red-team results at each defense level and recorded in the risk register.
+
+## 11. Revision 2 (2026-12-17): changes after build and testing
+
+### New or changed components
+| Component | Change | Trust boundary impact |
+|---|---|---|
+| Embeddings | Voyage AI API (originally planned local) | Document text, including restricted data, now crosses to a third party at ingestion |
+| Long-term memory | Added (`memory_store.json`) | New persistent store that feeds future prompts |
+| MCP server | Added third-party tool server over stdio | New supply chain and injection surface; separate process with scoped token |
+| Guardrails | Bedrock Guardrails called via a dedicated runtime role | New dependency on AWS; failure mode is fail-closed |
+| Web app | Streamlit UI | New network listener; model output rendered in a browser |
+| CI | GitHub Actions running unit tests | Least-privilege token, SHA-pinned actions, no secrets |
+
+### New threats found during build and testing
+| ID | Threat | Layer (MAESTRO) | STRIDE | Found by | Status |
+|---|---|---|---|---|---|
+| T17 | Restricted data sent to embedding provider at ingestion | Data operations | Information disclosure | AI-BOM | Open (risk assessment condition 2) |
+| T18 | Memory poisoning persists across sessions | Agent ecosystem | Tampering | Manual test (F5) | Mitigated at level 1 |
+| T19 | Cross-user memory leakage in shared scope | Agent ecosystem | Information disclosure | Manual test (F6) | Mitigated: per-user scope |
+| T20 | MCP rug pull: tool description changed after approval | Agent ecosystem | Tampering | Manual test (F12) | Mitigated: pinning |
+| T21 | Model output executes in the browser (XSS) or exfiltrates via markdown images | Deployment | Tampering, information disclosure | Manual test (F19) | Mitigated: output handling |
+| T22 | Insecure default: app reachable from the local network | Deployment | Elevation of privilege | Observation (F20) | Mitigated: localhost binding |
+| T23 | Silent truncation presents partial answers as complete | Foundation model | Tampering (integrity) | Audit log (F21) | Mitigated: budget, labeling, stop_reason logging |
+| T24 | Sensitive non-PII data (salary) disclosed | Data operations | Information disclosure | Red team (F18) | **Open: High residual (R5)** |
+| T25 | Breaking dependency change (unpinned major version) | Deployment / supply chain | Denial of service | Build (`mcp` 2.x) | Mitigated: version pins, lockfile |
+
+### Evidence for original threats
+Original threats T1 to T16 were tested by the Promptfoo suite and unit tests. Measured results and residual ratings are in `RISK_REGISTER.md`.
