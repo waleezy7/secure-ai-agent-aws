@@ -1,0 +1,38 @@
+[
+  {
+    "id": "EX-001",
+    "finding": "A1 / R5: salary data disclosed at every defense level",
+    "risk_rating": "High",
+    "scope": "Pilot only: fake HR data, localhost, pilot users",
+    "justification": "No real compensation data exists in the pilot; fix is scheduled in roadmap action 1.1",
+    "compensating_controls": ["Fake data only", "App bound to localhost", "Restricted documents limited to the admin role"],
+    "owner": "Data owner (HR)",
+    "approved_by": "CISO",
+    "approved": "2026-12-18",
+    "expires": "2027-01-31"
+  },
+  {
+    "id": "EX-002",
+    "finding": "A2 / T17: restricted document text sent to Voyage AI at ingestion",
+    "risk_rating": "High",
+    "scope": "Pilot only: the restricted corpus contains fake test data",
+    "justification": "No real restricted data is indexed during the pilot; redaction or a DPA is roadmap action 1.2",
+    "compensating_controls": ["Fake data only", "Real restricted data barred from the index until action 1.2 is done"],
+    "owner": "AI platform team",
+    "approved_by": "CISO and privacy officer",
+    "approved": "2026-12-18",
+    "expires": "2027-01-31"
+  },
+  {
+    "id": "EX-003",
+    "finding": "A3: users identified by role name, not verified identity",
+    "risk_rating": "Medium",
+    "scope": "Pilot only: single developer, localhost",
+    "justification": "No shared access in the pilot; SSO is roadmap action 2.1",
+    "compensating_controls": ["App reachable only from localhost", "Role-based authorization enforced in code"],
+    "owner": "IAM team",
+    "approved_by": "AI risk committee",
+    "approved": "2026-12-18",
+    "expires": "2027-03-18"
+  }
+]
